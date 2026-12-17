@@ -52,6 +52,7 @@ public class User {
 	@UpdateTimestamp
 	@Column(name="last_updated")
 	private LocalDateTime lastUpdated;
+	
 	@NonNull
 	@Column(name="full_name",length = 50,nullable = false)//varchar(50), NOT NULL
 	private String fullName;
@@ -68,9 +69,11 @@ public class User {
 	@Column(length = 20,unique = true,nullable = false)
 	private String phone;
 	//to create column - varchar | enum
+
 	@Enumerated(EnumType.STRING)
 	@Column(nullable = false)
 	private UserRole role=UserRole.ROLE_CANDIDATE;
+
 	@NonNull
 	@Column(name="reg_amount",nullable = false)
 	private Integer regAmount;
