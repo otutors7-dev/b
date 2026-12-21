@@ -1,0 +1,10 @@
+com/jobportal/entities/BaseEntity.class
+com/jobportal/service/UserService.class
+com/jobportal/service/UserServiceImpl.class
+com/jobportal/entities/Role.class
+com/jobportal/controller/HomeController.class
+com/jobportal/dao/LoginDetailsDao.class
+com/jobportal/entities/LoginDetails.class
+com/jobportal/controller/TestController.class
+com/jobportal/dao/LoginDetailsDaoImpl.class
+com/jobportal/controller/UserController.class
