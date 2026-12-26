@@ -1,0 +1,828 @@
+WEB JAVA: DAY 6 TO DAY 14, ALL CONCEPTS EXPLAINED
+Source: github.com/otutors7-dev/b, folder WEB_JAVA
+
+CONTENTS
+  Day 6   ORM, Hibernate basics, setup, first CRUD
+  Day 7   Entity states, Session API, queries, DTOs
+  Day 8   Inheritance and associations
+  Day 9   Cascading, fetching, value types, start of Spring
+  Day 10  Spring wiring, autowiring, annotations
+  Day 11  Spring MVC, Spring + Hibernate, start of Spring Boot
+  Day 12  Spring Boot, Thymeleaf, Spring Data JPA
+  Day 13  REST
+  Day 14  Full stack with React, advanced REST, testing
+  Extra   Topics from the Study Material folder
+  Watch   Mistakes found in the repo's notes and code
+  Last    Quick revision questions
+
+Lines marked NOTE are my clarifications or corrections, not the tutor's words.
+
+
+======================================================================
+DAY 6: HIBERNATE FOUNDATIONS
+======================================================================
+
+6.1 ORM
+ORM (Object Relational Mapping) lets you work with Java objects while a tool
+turns that work into SQL.
+  class -> table        field -> column
+  object -> row         ID field -> primary key
+
+6.2 Impedance mismatch
+Objects and tables model data differently: granularity, inheritance,
+identity, associations and navigation. With JDBC you bridge the gap yourself.
+
+6.3 JPA and Hibernate
+JPA (Jakarta Persistence API) is a specification: interfaces and annotations.
+Hibernate is an implementation of it. EclipseLink is another.
+Stack: your code -> Hibernate -> JDBC driver -> database.
+NOTE: some lists include iBatis as a JPA provider. It is not one.
+
+6.4 Why Hibernate over JDBC
+Less boilerplate, database independence through dialects, automatic table
+generation, caching, connection pooling, lazy loading, pagination, and
+unchecked exceptions in place of checked SQLException.
+
+6.5 Connection pool
+Opening a DB connection is expensive. Hibernate opens a set of them at startup.
+A session borrows one and returns it when closed. The built-in pool is only for
+learning. Spring Boot uses HikariCP.
+
+6.6 Main building blocks
+Configuration    reads hibernate.cfg.xml, used once at startup.
+SessionFactory   one per database per application. Heavy, immutable,
+                 thread safe. Owns the pool and the optional L2 cache.
+Session          light, short lived, NOT thread safe. Wraps one connection
+                 and holds the L1 cache (persistence context).
+Transaction      begin, commit, rollback.
+Query            runs HQL / JPQL.
+
+6.7 Maven
+Downloads dependencies and builds the project. pom.xml holds groupId,
+artifactId, version, dependencies and plugins.
+Layout: src/main/java, src/main/resources, src/test/java, src/test/resources.
+Repositories: local (~/.m2), central, remote (company server).
+Lifecycle: validate, compile, test, package, install, deploy. "clean" deletes
+target/. In STS: Maven > Update Project (Alt+F5), then "clean compile".
+
+6.8 Development steps
+  1. Add dependencies (hibernate-core, MySQL connector, Lombok, JUnit)
+  2. hibernate.cfg.xml in src/main/resources
+  3. HibernateUtils builds the SessionFactory in a static block
+  4. Entity class
+  5. <mapping class="..."/> for each entity
+  6. DAO interface and implementation
+  7. Tester or JUnit test
+
+    static {
+        factory = new Configuration().configure().buildSessionFactory();
+    }
+
+6.9 Important config properties
+connection.url / username / password / driver_class
+connection.pool_size
+connection.autocommit=false        you control transactions
+current_session_context_class=thread   needed for getCurrentSession()
+show_sql=true                      prints generated SQL
+hbm2ddl.auto:
+  none         do nothing
+  validate     only check that schema matches entities
+  update       add what is missing, keep data
+  create       drop and recreate at startup (data lost)
+  create-drop  like create, and drop at shutdown
+
+6.10 Entity annotations
+@Entity, @Id              mandatory
+@Table(name=)             table name
+@Column(name, length, nullable, unique)
+@GeneratedValue           IDENTITY suits MySQL auto increment
+@Enumerated(STRING)       store enum name. Default ORDINAL breaks if you reorder
+@CreationTimestamp, @UpdateTimestamp
+@Transient                field is not stored
+@Lob                      large data
+Use wrapper types (Long, not long) for IDs so that null means "new".
+An entity needs a no-args constructor.
+Lombok: @Getter, @Setter, @NoArgsConstructor, @RequiredArgsConstructor
+(final and @NonNull fields), @ToString(exclude="password").
+
+6.11 DAO and sessions
+A DAO hides database code behind an interface.
+openSession()        always new, you close it.
+getCurrentSession()  one per thread, closed on commit or rollback.
+
+    Session session = getFactory().getCurrentSession();
+    Transaction tx = session.beginTransaction();
+    try {
+        // work
+        tx.commit();
+    } catch (RuntimeException e) {
+        if (tx != null) tx.rollback();
+        throw e;
+    }
+
+commit = flush (SQL is sent) then close. rollback = undo, then close.
+
+6.12 First operations
+persist(obj) inserts. find(User.class, id) returns the entity or null.
+Calling find three times for one ID in a session fires one SELECT, because of
+the L1 cache.
+
+Lab: a Product entity with a category enum, a DAO, insert and get by ID.
+
+
+======================================================================
+DAY 7: LIFECYCLE, QUERIES, DTOs
+======================================================================
+
+7.1 Entity states
+Transient   new object. Not in cache, not in DB.
+Persistent  in the L1 cache and tracked. The row exists or will on commit.
+Detached    row exists, but the session no longer tracks the object.
+Removed     marked for deletion, deleted on commit.
+
+7.2 Session methods
+persist(x)   transient -> persistent. Fails if x already has a generated ID.
+merge(x)     copies x onto a persistent object and RETURNS that object.
+             x itself stays as it was.
+remove(x)    marks for delete.
+find         SELECT by primary key.
+evict(x)     detach one.    clear()  detach all.
+close()      detach all and release the connection.
+flush()      send pending SQL now.
+refresh(x)   reload from DB.
+contains(x)  is it in the cache?
+Old methods save, update, saveOrUpdate, delete, get are deprecated or removed.
+
+7.3 Automatic dirty checking
+If you change a persistent object, Hibernate notices at flush and fires UPDATE
+by itself. No update call is needed. Changes to detached objects are ignored.
+
+7.4 JPQL / HQL
+Like SQL, but uses class and field names, not table and column names.
+    select u from User u where u.role = :rl
+Use named parameters with setParameter. This also prevents SQL injection.
+getResultList()     list, empty if nothing
+getSingleResult()   exactly one, else NoResultException or
+                    NonUniqueResultException
+executeUpdate()     for update and delete
+
+7.5 Projections
+One column gives List<String>. Several columns give List<Object[]>, which needs
+casting. Better: a DTO with a constructor expression.
+    select new com.cdac.dtos.UserDetails(u.userId, u.fullName, u.dob)
+    from User u where u.role = :rl
+
+7.6 Bulk update and delete
+    update User u set u.regAmount = u.regAmount - :disc where u.role = :rl
+One SQL statement instead of loading N rows. It bypasses the L1 cache and
+cascading, so objects already loaded can be stale.
+
+7.7 Other query styles
+Named query: @NamedQuery on the entity, checked at startup.
+Native query: raw SQL, tied to one database.
+Criteria API: build queries in Java, good for optional search filters.
+
+7.8 JUnit
+@BeforeAll / @AfterAll  once per class (open and close the factory)
+@BeforeEach / @AfterEach  around every test (create the DAO)
+@Test with assertEquals, assertNotNull, assertTrue
+
+7.9 Extra from the readmes
+get loads immediately, load gives a lazy proxy.
+Pagination: setFirstResult (0 based), setMaxResults.
+Composite key: an @Embeddable, Serializable class with equals and hashCode.
+Caches: L1 per session (automatic), L2 per factory (must be enabled), query.
+
+Assignment: products by price range and category, DTO of products made before
+a date, change a price, bulk delete a category.
+
+
+======================================================================
+DAY 8: INHERITANCE AND ASSOCIATIONS
+======================================================================
+
+8.1 Four inheritance strategies
+Single table     one table for all subclasses. Fast, many nullable columns.
+Joined           parent table plus child tables linked by FK. Normalised,
+                 needs joins.
+Table per class  each concrete class has all its columns. Rarely used.
+@MappedSuperclass  parent is not an entity and has no table. Its fields are
+                 copied into each child table. You cannot query the parent.
+
+8.2 BaseEntity
+    @MappedSuperclass
+    public abstract class BaseEntity {
+        @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+        private Long id;
+        @CreationTimestamp private LocalDate createdOn;
+        @UpdateTimestamp  private LocalDateTime lastUpdated;
+    }
+Rename inherited columns per child:
+    @AttributeOverride(name="id", column=@Column(name="user_id"))
+
+8.3 Associations
+Multiplicity: one-one, one-many, many-one, many-many.
+Direction: unidirectional (one side knows the other) or bidirectional.
+Owning side = the side holding the foreign key. The other is the inverse side.
+A field pointing to another entity needs a mapping annotation, or Hibernate
+throws MappingException.
+
+8.4 One to one (Candidate -> LoginDetails)
+    @OneToOne
+    @JoinColumn(name="user_id", nullable=false)
+    private LoginDetails myDetails;
+
+8.5 Many to one (Job -> Company)
+    @ManyToOne
+    @JoinColumn(name="company_id", nullable=false)
+    private Company myCompany;
+The "many" side owns the FK.
+
+8.6 Many to many (Job <-> Skill)
+    @ManyToMany
+    @JoinTable(name="my_job_skills",
+        joinColumns=@JoinColumn(name="job_id"),
+        inverseJoinColumns=@JoinColumn(name="skill_id"))
+    private Set<Skill> skills = new HashSet<>();
+Use Set, not List: no duplicates and cheaper removal. Initialise collections.
+
+8.7 Link table with extra columns
+An application has a cover letter, status and date, so it becomes its own
+entity, JobApplication, with two @ManyToOne fields.
+A unique constraint on (job_id, candidate_id) stops applying twice.
+
+8.8 Bidirectional and mappedBy
+    @OneToMany(mappedBy="myCompany")
+    private List<Job> jobs = new ArrayList<>();
+mappedBy names the field on the owning side. Without it Hibernate creates an
+extra join table.
+
+8.9 equals, hashCode, toString
+Objects in a hash set need equals and hashCode together:
+@EqualsAndHashCode(of="skillName", callSuper=false).
+Exclude association fields from toString, or you get surprise queries or a
+StackOverflowError.
+
+Job Portal entities: LoginDetails, Candidate, Company, Job, Skill,
+JobApplication.
+Lab: Employee many-one Department, Employee one-one Address,
+Project many-many Employee, database "ems".
+
+
+======================================================================
+DAY 9: CASCADING, FETCHING, VALUE TYPES, ENTER SPRING
+======================================================================
+
+9.1 TransientValueException and cascading
+Saving a Candidate whose LoginDetails is not saved yet fails. Either persist
+the parent first, or cascade:
+    @OneToOne(cascade = CascadeType.ALL)
+Cascading passes an operation from one entity to the associated one.
+PERSIST, MERGE, REMOVE, REFRESH, DETACH, ALL.
+It is an entity-level feature, not a database rule.
+
+9.2 Fetch types and LazyInitializationException
+Defaults: @ManyToOne and @OneToOne are EAGER; @OneToMany and @ManyToMany
+are LAZY. Lazy data is a placeholder (proxy). Touching it after the session is
+closed throws LazyInitializationException.
+Three fixes:
+  1. fetch = FetchType.EAGER. Only for small collections.
+  2. Touch it inside the session: company.getJobs().size(). Extra query.
+  3. Best: join fetch
+     select c from Company c left join fetch c.jobs where c.id = :cid
+The tutor's day9.2 code also makes the to-one links LAZY.
+
+9.3 JPA value types
+An entity has its own ID and life cycle. A value type depends on its owner and
+has no ID.
+  Basic        String, numbers, LocalDate
+  Embeddable   a group of fields: @Embeddable, used with @Embedded. Columns go
+               in the owner's table.
+  Collection   @ElementCollection with @CollectionTable, stored in a side table
+Example from class:
+    @ElementCollection
+    @CollectionTable(name="candidate_certifications",
+        joinColumns=@JoinColumn(name="candidate_id"))
+    private List<Certification> certifications = new ArrayList<>();
+Certification defines equals/hashCode on certificationName.
+NOTE: for a List without an order column, Hibernate may still delete and
+reinsert all rows on change. A Set avoids most of that.
+
+9.4 Tight and loose coupling
+Tight coupling: a class creates its own dependency (service does "new Dao"),
+so changing the dependency means changing the class.
+
+9.5 IoC and Dependency Injection
+IoC: control of creating and connecting objects moves to the container.
+DI: the way it is done; the container hands the object its dependencies.
+"Don't call us, we will call you."
+
+9.6 Spring
+A lightweight framework with many modules (core, web, ORM, transactions, data,
+security, cloud, boot). The Spring Container (SC) manages object life cycles.
+A Spring bean is any object the container manages.
+
+9.7 XML bean definition
+    <bean id="..." class="..." scope="..." lazy-init="..."
+          init-method="..." destroy-method="..."/>
+Start it with new ClassPathXmlApplicationContext("bean-config.xml") and fetch
+with ctx.getBean("id", Type.class).
+singleton (default)  one shared object, created at startup unless lazy
+prototype            new object per request, always created on demand
+request, session     web applications only
+init-method runs after injection. destroy-method runs on container close, for
+singletons only.
+
+Project tip: avoid a one-to-many that only goes one way; it costs extra SQL.
+
+
+======================================================================
+DAY 10: BEAN WIRING AND ANNOTATIONS
+======================================================================
+The class agenda also lists a debugger session and a single table inheritance
+demo.
+
+10.1 Explicit wiring
+Constructor injection (mandatory dependencies):
+    <constructor-arg name="myTeacher" ref="maths"/>
+Setter injection (optional dependencies):
+    <property name="sportsCoach" ref="football"/>
+Factory method (least recommended): a public static method builds the object.
+    factory-method="myFactoryMethod"
+value = a simple value, ref = another bean.
+
+10.2 Autowiring in XML
+autowire="byName"       setter; bean id must match the property name
+autowire="byType"       setter; type must match exactly one bean
+autowire="constructor"  constructor parameters matched by type
+No match with byName/byType: property stays null and fails later.
+Several matches of one type: NoUniqueBeanDefinitionException.
+Arrays such as Teacher[] receive all matching beans.
+Demos: day10.1 life cycle, .2 setter and value, .3 factory, .4 byName,
+.5 byType, .6 constructor, .7 annotations.
+
+10.3 Annotation (hybrid) configuration
+    <context:annotation-config/>
+    <context:component-scan base-package="com.cdac"/>
+component-scan already switches on annotation-config.
+
+Class level:
+@Component            general bean
+@Controller           web request handling
+@Service              business logic
+@Repository           DAO, also translates DB exceptions
+@RestController       REST controller
+@ControllerAdvice / @RestControllerAdvice   global exception handling
+@Scope("prototype"), @Lazy(true)
+
+Methods and fields:
+@PostConstruct        init method
+@PreDestroy           destroy method
+@Autowired            inject by type, required by default
+@Qualifier("id")      choose among several beans of one type
+@Resource(name="id")  Jakarta annotation, inject by name
+@Value and SpEL #{...}   inject values and expressions
+
+NOTE: @Required, mentioned in the notes, is deprecated and gone from current
+Spring. A missing bean gives NoSuchBeanDefinitionException (usually wrapped in
+UnsatisfiedDependencyException).
+
+10.4 Singleton vs prototype
+Singleton: shared, so keep it stateless. Destroy callback runs.
+Prototype: one per request, may hold state. Destroy callback does not run.
+
+10.5 Bean life cycle
+load definitions -> create object -> inject dependencies -> init method ->
+ready -> container closes -> destroy method (singletons).
+
+
+======================================================================
+DAY 11: SPRING MVC, SPRING + HIBERNATE, SPRING BOOT INTRO
+======================================================================
+
+11.1 MVC and Front Controller
+Model = data, View = page, Controller = request handling.
+DispatcherServlet is the Front Controller: every request goes through it.
+In web.xml it is mapped to "/" with load-on-startup=1. The web container
+manages it, and it starts the Spring Container in init() using
+<servlet-name>-servlet.xml in WEB-INF.
+
+11.2 spring-servlet.xml
+annotation-config, component-scan, <mvc:annotation-driven/> and a ViewResolver
+(InternalResourceViewResolver) with prefix /WEB-INF/views/ and suffix .jsp.
+Actual view name = prefix + logical view name + suffix.
+
+11.3 Request flow
+  1. Request reaches DispatcherServlet
+  2. HandlerMapping finds the controller method for method + URL
+  3. The method returns a view name (and model data)
+  4. ViewResolver builds the real path
+  5. Model attributes are put in request scope
+  6. Forward to the JSP, which renders HTML
+
+11.4 Controller
+    @Controller
+    @RequestMapping("/test")
+    public class TestController {
+        @GetMapping("/test1")
+        public ModelAndView t1() {
+            return new ModelAndView("display/display1",
+                                    "server_ts", LocalDateTime.now());
+        }
+        @GetMapping("/test2")
+        public String t2(Model map) {
+            map.addAttribute("server_time", LocalTime.now());
+            return "display/display2";
+        }
+    }
+@RequestMapping = any HTTP method. @GetMapping = GET. @PostMapping = POST.
+ModelAndView holds view name and data together. Model holds only data and is
+the cleaner choice. JSP reads it with ${requestScope.name}.
+
+11.5 Layers
+Controller -> Service -> DAO -> Database.
+@Transactional sits on the service, so one business operation is one
+transaction. readOnly=true for reads.
+
+11.6 Spring + Hibernate integration (XML)
+database.properties       DB settings
+hibernate-persistence.xml:
+  DataSource bean (Apache DBCP2)
+  LocalSessionFactoryBean (packagesToScan, Hibernate properties)
+  HibernateTransactionManager
+  annotation based transactions enabled
+The DAO autowires SessionFactory and calls getCurrentSession(). No manual
+begin or commit.
+Demos: a users app (list users) and an ecommerce app (list products).
+
+11.7 JPQL exercises
+Jobs a candidate applied for: join JobApplication -> Job -> Company and select
+into a DTO.
+Jobs not yet applied for: use a subquery.
+    where j.status = :sts and j.id not in
+      (select ja.appliedJob.id from JobApplication ja
+       where ja.applicant.id = :cid)
+NOTE: the notes write "j.id not exists (...)", which is not valid. Use
+"not in" as above, or a correlated "not exists (...)".
+
+11.8 Spring Boot, first look
+Spring Boot = Spring + auto configuration + starters + embedded Tomcat,
+without the XML.
+Starters are dependency bundles with matching versions (web, data-jpa,
+thymeleaf, validation, security).
+Auto configuration looks at the classpath and application.properties.
+Actuator gives health and monitoring endpoints.
+
+@SpringBootApplication =
+  @SpringBootConfiguration + @EnableAutoConfiguration + @ComponentScan
+It scans its own package and below, so keep it in the root package.
+@EntityScan and @ComponentScan(basePackages=) change the defaults.
+SpringApplication.run() creates the container, configures beans and starts
+Tomcat.
+
+
+======================================================================
+DAY 12: SPRING BOOT, THYMELEAF, SPRING DATA JPA
+======================================================================
+
+12.1 application.properties
+spring.datasource.url / username / password
+spring.jpa.hibernate.ddl-auto=update
+spring.jpa.show-sql=true
+spring.jpa.open-in-view=false   session does not stay open while rendering,
+                                so fetch what you need in the service
+server.port, server.servlet.context-path
+
+12.2 "No CurrentSessionContext configured"
+Boot sets up JPA, not the native Hibernate thread session. Replace
+SessionFactory with jakarta.persistence.EntityManager (@PersistenceContext or
+injection).
+  SessionFactory -> EntityManagerFactory      Session -> EntityManager
+
+12.3 Constructor injection
+Use final fields with Lombok @RequiredArgsConstructor. Dependencies are
+mandatory, fields are immutable, testing is easier.
+
+12.4 Thymeleaf
+Server-side template engine. Files in src/main/resources/templates, .html.
+    xmlns:th="http://www.thymeleaf.org"
+th:text       show a value
+th:each       loop:  th:each="u : ${users}"
+th:if / th:unless   condition
+th:href       link:  @{/users/delete/{id}(id=${u.id})}
+th:action     form target
+th:object     object behind a form
+th:field      bind an input:  *{email}
+th:errors     validation message
+${...} model value, *{...} field of th:object, @{...} URL,
+#{...} message, ~{...} fragment.
+
+12.5 Binding request data
+@PathVariable    /users/delete/5
+@RequestParam    /users?role=ADMIN
+@ModelAttribute  whole form into one object
+@DateTimeFormat(pattern="yyyy-MM-dd") converts date input to LocalDate.
+
+12.6 Forward, redirect and scopes
+Forward: same request, same data.
+Redirect: server sends 302, browser makes a new GET.
+After a change (add, delete, update) use redirect (Post/Redirect/Get):
+    return "redirect:/users/list";
+Model            this request
+RedirectAttributes flash   survives one redirect
+HttpSession      across requests, for example the logged in user
+
+12.7 Spring Data JPA
+You write only an interface; Spring creates the implementation
+(SimpleJpaRepository).
+    public interface LoginDetailsRepository
+            extends JpaRepository<LoginDetails, Long> { }
+Hierarchy: Repository -> CrudRepository / PagingAndSortingRepository ->
+List... versions -> JpaRepository.
+Inherited: save, saveAll, findById, findAll, existsById, count, deleteById,
+delete, flush, getReferenceById.
+NOTE: save() calls persist for a new entity and merge for an existing one.
+
+12.8 Three levels of queries
+1. Inherited methods.
+2. Derived queries from the method name:
+   findByStatusTrue, findByEmailAndPassword, existsByEmail,
+   findByRoleAndStatus, findByFirstNameContainingIgnoreCase,
+   findByStatusOrderByFirstNameAsc, countBy..., deleteBy...
+   Keywords: And, Or, Between, StartingWith, EndingWith, Containing,
+   IgnoreCase, OrderBy, In, Not, IsNull, GreaterThan, After, TopN.
+3. @Query with JPQL, or nativeQuery=true for SQL.
+
+12.9 Optional
+findById returns Optional:
+    repo.findById(id).orElseThrow(
+        () -> new ResourceNotFoundException("invalid id"));
+
+12.10 Sorting and pagination
+Sort.by("firstName").descending()
+PageRequest.of(0, 5, sort)   page numbers start at 0
+Page gives getContent, getTotalPages, getTotalElements, hasNext.
+
+12.11 Spring transaction behaviour
+RuntimeException -> rollback. Otherwise flush and commit.
+Checked exceptions do NOT roll back by default.
+
+12.12 Soft delete
+Set status=false inside a @Transactional method. Dirty checking does the
+UPDATE. The row is kept.
+
+Lab: add user, replace forward with redirect, product list and details pages.
+
+
+======================================================================
+DAY 13: REST
+======================================================================
+
+13.1 Web app vs web service
+A web app returns HTML. A REST service returns data (usually JSON) that any
+client can use.
+
+13.2 History
+RMI works only Java to Java. SOAP/JAX-WS is XML based and heavy. REST
+(Roy Fielding, 2000; JAX-RS in Java EE) is light and uses plain HTTP. Spring
+makes it simple.
+
+13.3 REST
+Representational State Transfer: client and server exchange representations of
+resources (nouns, identified by URIs) using HTTP methods (verbs).
+
+13.4 Six constraints
+Client-server, stateless, cacheable, uniform interface, layered system, code on
+demand (optional). Stateless means no client state in HttpSession.
+
+13.5 Methods
+GET read | POST create | PUT full update | PATCH partial | DELETE remove
+
+13.6 Status codes
+200 OK            201 Created        204 No Content
+400 Bad Request   401 Not logged in  403 Forbidden
+404 Not Found     409 Conflict       500 Server error
+
+13.7 Annotations
+@RestController = @Controller + @ResponseBody
+@ResponseBody   Java -> JSON (serialization)
+@RequestBody    JSON -> Java (deserialization)
+@PathVariable   mandatory resource ID
+@RequestParam   filters, paging, optional values
+@CrossOrigin    allow another origin
+Conversion is done by HttpMessageConverter, with Jackson by default.
+
+13.8 ResponseEntity
+The whole HTTP response: status, headers, body.
+    ResponseEntity.ok(list)
+    ResponseEntity.noContent().build()
+    ResponseEntity.status(HttpStatus.CREATED).body(msg)
+
+13.9 The users CRUD API
+GET    /users        200 list, or 204
+POST   /users        201, or 409 if email exists
+GET    /users/{id}   200, or 404
+PUT    /users/{id}   update
+DELETE /users/{id}   delete
+The service checks existsByEmail and throws ResourceAlreadyExists.
+
+13.10 Spring Data custom queries
+    @Modifying
+    @Query("update Job j set j.salary=:sal
+            where j.jobType=:type and j.myCompany.id=:cid")
+    int updateSalary(...);
+@Modifying marks a DML query; it needs a transaction. Bulk queries bypass the
+cache. "updateBy..." is not a valid derived method.
+
+13.11 CORS
+Origin = protocol + domain + port. Browsers block reading responses from
+another origin unless the server sends Access-Control-Allow-Origin. React on
+3000 calling Spring on 8080 needs it.
+
+13.12 Swagger / OpenAPI
+OpenAPI describes an API; Swagger UI lets you read and test it. Add
+springdoc-openapi-starter-webmvc-ui, open /swagger-ui/index.html.
+
+Practice exam question: Warehouse and Product inventory REST service with
+filters, price update, delete, proper status codes and error handling.
+
+
+======================================================================
+DAY 14: FULL STACK, DTOs, VALIDATION, TESTING
+======================================================================
+
+14.1 React front end (users-frontend)
+Components: ListUsers, SaveOrUpdateUser, Header, Footer.
+useState holds data, useEffect loads it, React Router moves between pages
+(useNavigate, useParams), axios calls the API (get, post, put, delete), and the
+form does client-side validation. Run with npm install, npm run dev.
+The same component handles add and edit: a userId in the URL means edit.
+
+14.2 Entity vs DTO
+Do not expose entities to clients:
+  - leaks passwords, flags and table design
+  - lets a client set fields such as role
+  - DB changes break the front end
+  - lazy loading errors, huge or looping JSON
+Flow: request JSON -> request DTO -> service maps to entity -> repository ->
+entity -> response DTO -> JSON.
+The job-portal-backend3 code uses records: AuthRequest, AuthResp,
+CandidateResp, JobDTO, ApiResponse.
+
+14.3 Mapping tools
+ModelMapper (notes): register it with a @Bean method, STRICT matching, skip
+nulls, then mapper.map(entity, Dto.class).
+The day14 code uses Jackson's JsonMapper.convertValue(entity, Record.class).
+
+14.4 Ways to create beans
+XML <bean>; stereotype annotations for your own classes; @Bean inside a
+@Configuration class for third party classes.
+
+14.5 JSON control
+@JsonProperty("userRole") renames a field.
+access = WRITE_ONLY: accepted in requests, never sent back (good for passwords).
+access = READ_ONLY: sent, never accepted.
+Content negotiation: client picks JSON or XML, mainly with the Accept header.
+spring.jackson.default-property-inclusion=non_null hides null fields.
+
+14.6 @MapsId (shared primary key)
+    @OneToOne(optional=false, cascade=CascadeType.ALL, fetch=FetchType.LAZY)
+    @MapsId
+    @JoinColumn(name="candidate_id", nullable=false)
+    private LoginDetails myDetails;
+Candidate's primary key is also its foreign key to LoginDetails. Company does
+the same. @MapsId does not save the parent; you persist or cascade it.
+
+14.7 Endpoints in the backend
+POST /users/signin                      AuthResp, or 401 with ApiResponse
+GET  /candidates/{id}                   CandidateResp, or 404
+GET  /job-applications/available/{id}   list of JobDTO, or 204
+The sequence also asks you to practise applied jobs, apply, post a job and
+candidate sign up.
+
+14.8 Validation (in the notes; not in the day14 code)
+Add spring-boot-starter-validation.
+@NotNull, @NotBlank, @NotEmpty, @Size, @Email, @Pattern, @Min, @Max, @Past,
+@Future, @Positive.
+Put @Valid next to @RequestBody. Failure throws
+MethodArgumentNotValidException (400).
+For params and path variables you may get ConstraintViolationException (with
+@Validated) or HandlerMethodValidationException.
+@Min and @Max allow null, so add @NotNull when required.
+
+14.9 Global exception handling (in the notes; not in the day14 code)
+    @RestControllerAdvice
+    public class GlobalExceptionHandler {
+        @ExceptionHandler(ResourceNotFoundException.class)
+        public ResponseEntity<ApiResponse> notFound(RuntimeException e) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(
+                new ApiResponse("Failed", LocalDateTime.now(),
+                                e.getMessage()));
+        }
+    }
+One place for all errors, same response shape, no stack traces to clients.
+Presentation checks (format) go in DTOs; business checks (duplicate email,
+already applied) go in the service.
+
+14.10 Testing
+@DataJpaTest       only entities and repositories, rolls back after each test
+@AutoConfigureTestDatabase(replace = Replace.NONE)   use the real MySQL
+@Rollback(false)   keep the changes
+@SpringBootTest    whole application
+@WebMvcTest        web layer, with the service mocked
+(@MockitoBean replaces the older @MockBean.) TestRestTemplate is giving way to
+RestTestClient in Boot 4. The repo tests the sign-in query and the available
+jobs query.
+
+14.11 Data access extras (Job Portal examples)
+JOIN filters; JOIN FETCH also loads the association.
+N+1 problem: 1 query for the list, then 1 more per row. Fix with JOIN FETCH,
+@EntityGraph or a DTO query.
+Do not combine collection fetch join with paging; page the IDs first.
+Projections: DTO with "select new", or an interface whose getters match the
+query aliases. Also EXISTS / NOT EXISTS, subqueries, GROUP BY counts.
+
+14.12 Design tips
+Wrap responses in ResponseEntity; return an ApiResponse object, not a bare
+string. Use constructor injection. Prefer many-to-one over one-way
+one-to-many. Never cascade REMOVE on many-to-many. cascade=ALL with
+orphanRemoval=true suits a parent that owns its children (orphanRemoval
+deletes a child removed from the collection). To start IDs at 100:
+ALTER TABLE users AUTO_INCREMENT=100;
+
+
+======================================================================
+EXTRA: FROM THE STUDY MATERIAL FOLDER (supporting reading)
+======================================================================
+Java config: @Configuration, @Bean, @PropertySource, @Value and
+AnnotationConfigApplicationContext replace XML.
+
+Fuller bean life cycle: create -> inject -> Aware interfaces ->
+BeanPostProcessor before -> @PostConstruct -> afterPropertiesSet ->
+init-method -> BeanPostProcessor after (proxies made here) -> in use ->
+@PreDestroy -> destroy() -> destroy-method.
+
+Form validation in MVC: @Valid @ModelAttribute followed IMMEDIATELY by
+BindingResult. If result.hasErrors(), return the form again.
+
+Interceptors (HandlerInterceptor): preHandle (before controller, return false
+to stop), postHandle (before view), afterCompletion (after view). Typical use:
+login check. A servlet Filter runs earlier, outside Spring MVC.
+
+Records: compact immutable data classes with a constructor, accessors, equals,
+hashCode and toString. Good for DTOs, not for JPA entities.
+
+Boot startup: detect application type, prepare environment and profiles, create
+the context, load beans, auto configure, start embedded Tomcat.
+
+Later syllabus topics (from the self study document) that Days 6-14 do not
+teach: AOP, Spring Security, JWT, microservices.
+
+
+======================================================================
+WATCH OUT: MISTAKES IN THE REPO'S CODE AND NOTES
+======================================================================
+1. day9.1 CandidateDaoImpl.signUp returns "Candidate sign up failed" even on
+   success; the message is never updated.
+2. day10.1 public_school is scope="prototype" although the comment says
+   singleton, so its destroy method never runs.
+3. Day 11 Product table name is spelled "produts".
+4. day12.2 delete returns "user/list" without reloading, so the list is empty.
+   Day 13 fixes it with redirect.
+5. Day 12 help edit.html labels a field "Full Name" but binds *{lastName},
+   which the entity with fullName does not have.
+6. day12_boot list.html has xmlns:th="www.thymeleaf.org" (missing
+   http://).
+7. The notes say a @RequestParam name mismatch gives NullPointerException.
+   Spring normally returns 400 (missing parameter). @RequestParam("uid") with
+   any variable name works fine.
+8. The REST code accepts the entity as @RequestBody. A client could send an ID
+   (userId in day14) with a new email, and save() would then overwrite that
+   existing user. Use a request DTO.
+9. Passwords are stored in plain text, and GET /users/{id} returns them. Fine
+   for class, never for a real project. Hash them and hide them from JSON.
+10. Some Day 8 template classes have @ToString on both sides of Company/Job,
+    which recurses forever.
+11. Some tests depend on particular rows (for example company ID 6, "Infosys").
+    Load matching sample data or change the expected values.
+
+
+======================================================================
+QUICK REVISION QUESTIONS
+======================================================================
+JPA vs Hibernate?            specification vs implementation
+SessionFactory vs Session?   one, thread safe vs many, not thread safe
+persist vs merge?            attaches the object vs returns a managed copy
+Dirty checking?              auto UPDATE of changed persistent objects
+Owning side?                 the side with the FK
+mappedBy?                    inverse side, names the owning field
+Lazy exception fix?          join fetch
+IoC vs DI?                   the principle vs the technique
+Singleton vs prototype?      one shared vs new per request
+DispatcherServlet?           the front controller
+Forward vs redirect?         same request vs new request
+Derived query?               query built from a method name
+@Controller vs @RestController?  view name vs data in the body
+PUT vs PATCH?                full vs partial update
+Why DTOs?                    safety, and API independent of tables
+@RestControllerAdvice?       central error handling for REST

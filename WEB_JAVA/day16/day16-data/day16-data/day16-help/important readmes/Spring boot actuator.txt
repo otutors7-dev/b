@@ -1,0 +1,87 @@
+What is Spring Boot Actuator?
+
+Spring Boot Actuator exposes production-ready endpoints 
+- Is my app up or down?
+- How healthy are dependencies?
+
+What are my metrics, threads, memory, DB, JVM doing?
+
+Think of it as a medical checkup dashboard for your microservices 🩺
+
+Why you NEED it ( healthcare MS context)
+
+In  appointment + user + doctor services, Actuator helps you:
+
+Detect DB down early
+
+See slow endpoints
+
+Monitor circuit breakers
+
+Expose metrics to Prometheus / Grafana
+
+Without Actuator → blind in production
+
+Add Actuator (Spring Boot 3)
+<dependency>
+  <groupId>org.springframework.boot</groupId>
+  <artifactId>spring-boot-starter-actuator</artifactId>
+</dependency>
+
+Most Important Endpoints
+
+/actuator/health	App & dependency health
+/actuator/info	App info
+/actuator/metrics	JVM, HTTP, DB metrics
+/actuator/metrics/hikaricp.connections.max
+/actuator/env	Environment properties
+/actuator/beans	Spring beans
+/actuator/mappings	Request mappings
+/actuator/loggers	Change log levels
+
+
+
+Health Check Example
+GET /actuator/health
+
+{
+  "status": "UP",
+  "components": {
+    "db": { "status": "UP" },
+    "diskSpace": { "status": "UP" }
+  }
+}
+
+/actuator/info
+
+
+ Security (VERY IMPORTANT)
+
+ Never expose actuator publicly without security.
+
+Secure Actuator
+management.endpoints.web.base-path=/actuator
+
+
+And restrict access in Spring Security:
+
+.requestMatchers("/actuator/**").hasRole("ADMIN")
+
+What NOT to expose publicly 
+
+/env
+
+/beans
+
+/mappings
+
+/loggers
+
+These leak internals.
+
+
+Summary
+
+Actuator = observability backbone of Spring Boot microservices.
+
+
